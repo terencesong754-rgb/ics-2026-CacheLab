@@ -56,10 +56,50 @@ static void usage(const char *prog)
  * If verbose is set, append " hit", " miss", or " miss eviction" without
  * a newline. replay() prints the trace entry and the trailing newline.
  */
-static void access_cache(uint64_t addr)
-{
-    (void)addr;
-    (void)tick;
+static void access_cache(uint64_t addr) {
+    uint64_t block = b == 64 ? 0 : addr >> b;
+    size_t set_index = block & ((UINT64_C(1) << s) - 1);
+    uint64_t tag = block >> s;
+    line_t *set = cache + set_index * (size_t)E;
+
+    line_t *empty = NULL;
+    line_t *oldest = NULL;
+
+    ++tick;
+    for (int i = 0; i < E; ++i) {
+        line_t *line = &set[i];
+
+        if (!line->valid) {
+            if (empty == NULL)
+                empty = line;
+            continue;
+        }
+
+        if (line->tag == tag) {
+            ++hits;
+            line->last_used = tick;
+            if (verbose)
+                printf(" hit");
+            return;
+        }
+
+        if (oldest == NULL || line->last_used < oldest->last_used)
+            oldest = line;
+    }
+
+    ++misses;
+    if (verbose)
+        printf(" miss");
+
+    line_t *target = empty;
+    if (target == NULL) {
+        ++evictions;
+        if (verbose)
+            printf(" eviction");
+        target = oldest;
+    }
+
+    *target = (line_t){.valid = 1, .tag = tag, .last_used = tick};
 }
 
 /* replay - run every data access in the trace through the cache */
